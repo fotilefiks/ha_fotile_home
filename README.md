@@ -15,7 +15,7 @@ automation.
 
 | Device | HA Entity | Features |
 |--------|-----------|----------|
-| Range hood | Fan / Light | Master power switch, 3 fan speeds (low / auto / high), light switch |
+| Range hood | Fan / Light / Switch | Power switch, 3 fan speeds (low / auto / high), light. Turning the fan off only stops the motor (standby); the hood stays powered. |
 | Stove | Binary Sensor ×2 | Left / right burner on-state (**read-only**) |
 
 > **About stoves**: the stove fields Fotile exposes to the cloud-cloud protocol

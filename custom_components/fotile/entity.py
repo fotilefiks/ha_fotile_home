@@ -1,7 +1,8 @@
 """Base entity for all Fotile platforms."""
 from __future__ import annotations
 
-from collections.abc import Awaitable
+import time
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -12,6 +13,7 @@ from .const import (
     CODE_COMMAND_NOT_SUPPORT,
     CODE_DEVICE_NOT_EXIST,
     CODE_DEVICE_OFFLINE,
+    COMMAND_OPTIMISTIC_TIMEOUT,
     DOMAIN,
     MANUFACTURER,
 )
@@ -56,6 +58,44 @@ class FotileEntity(CoordinatorEntity[FotileDataUpdateCoordinator]):
             model=device.model or None,
             sw_version=device.firmware_version or None,
         )
+        # Local expected values after a command: {status key: (value, expiry)}.
+        # Cloud snapshots lag behind commands, so showing the expected value
+        # meanwhile prevents controls from bouncing back to the old state.
+        self._pending_states: dict[str, tuple[Any, float]] = {}
+
+    def _set_pending_state(self, key: str, value: Any) -> None:
+        """Remember the expected value after a successful command."""
+        self._pending_states[key] = (
+            value,
+            time.monotonic() + COMMAND_OPTIMISTIC_TIMEOUT,
+        )
+
+    def _clear_pending_state(self, key: str) -> None:
+        """Drop a pending value."""
+        self._pending_states.pop(key, None)
+
+    def _state_with_pending(
+        self,
+        key: str,
+        convert: Callable[[Any], Any] | None = None,
+    ) -> Any:
+        """Read a status value, preferring the pending value until confirmed."""
+        raw = self._device.get_status_value(key)
+        actual = convert(raw) if convert is not None and raw is not None else raw
+
+        pending = self._pending_states.get(key)
+        if pending is None:
+            return actual
+
+        expected, expires = pending
+        if actual == expected:
+            self._pending_states.pop(key, None)
+            return actual
+        if time.monotonic() < expires:
+            return expected
+
+        self._pending_states.pop(key, None)
+        return actual
 
     @property
     def available(self) -> bool:

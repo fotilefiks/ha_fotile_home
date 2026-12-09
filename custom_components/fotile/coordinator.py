@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.update_coordinator import (
     DataUpdateCoordinator,
     UpdateFailed,
@@ -19,6 +20,7 @@ from .const import (
     DEFAULT_SCAN_INTERVAL,
     DEVICE_LIST_CACHE_TTL,
     DOMAIN,
+    STALE_DEVICE_REMOVE_ROUNDS,
     STATUS_STALE_THRESHOLD,
 )
 from .core.api import (
@@ -59,6 +61,8 @@ class FotileDataUpdateCoordinator(DataUpdateCoordinator[dict[str, FotileDevice]]
         self._devices: dict[str, FotileDevice] = {}
         # (timestamp, raw device info list)
         self._device_list_cache: tuple[float, list[dict[str, Any]]] | None = None
+        # Consecutive rounds each device has been missing from the cloud list.
+        self._missing_rounds: dict[str, int] = {}
         # Scale the freshness threshold with the polling interval so a long
         # interval does not flip entities to unavailable between polls.
         self._status_stale_threshold: float = max(
@@ -153,15 +157,64 @@ class FotileDataUpdateCoordinator(DataUpdateCoordinator[dict[str, FotileDevice]]
                     self._devices[device_id].update_info(device_info)
 
             # 3. Remove devices unbound in the Fotile app.
+            # Stop polling immediately; registry removal is deferred below.
             current_ids = {d["device_id"] for d in device_list}
             for removed_id in set(self._devices) - current_ids:
-                _LOGGER.debug("Device removed: %s", removed_id)
+                _LOGGER.debug("Device removed from cloud list: %s", removed_id)
                 del self._devices[removed_id]
 
-        # 4. Refresh the status of every selected device concurrently.
+            # 4. Remove stale registry entries after N consecutive misses.
+            self._async_cleanup_missing_devices(current_ids)
+
+        # 5. Refresh the status of every selected device concurrently.
         await self._async_refresh_statuses()
 
         return self._devices
+
+    def _async_cleanup_missing_devices(self, current_ids: set[str]) -> None:
+        """Remove devices that vanished from the cloud device list.
+
+        A device is removed from the HA registry (and its entities with it)
+        only after it has been missing from ``STALE_DEVICE_REMOVE_ROUNDS``
+        consecutive successful list fetches, so a flaky list response does
+        not delete devices. A reappearing device resets its counter.
+        """
+        registry = dr.async_get(self.hass)
+        # cloud device id -> registry entry id (required by async_remove_device)
+        registered: dict[str, str] = {}
+        for device in dr.async_entries_for_config_entry(
+            registry, self.config_entry.entry_id
+        ):
+            for domain, identifier in device.identifiers:
+                if domain == DOMAIN:
+                    registered[identifier] = device.id
+                    break
+
+        for device_id, registry_id in registered.items():
+            if device_id in current_ids:
+                self._missing_rounds.pop(device_id, None)
+                continue
+
+            rounds = self._missing_rounds.get(device_id, 0) + 1
+            self._missing_rounds[device_id] = rounds
+            if rounds < STALE_DEVICE_REMOVE_ROUNDS:
+                _LOGGER.debug(
+                    "Device %s missing from cloud list (%d/%d rounds)",
+                    device_id,
+                    rounds,
+                    STALE_DEVICE_REMOVE_ROUNDS,
+                )
+                continue
+            _LOGGER.info(
+                "Removing device %s from registry after %d rounds missing "
+                "from cloud device list",
+                device_id,
+                rounds,
+            )
+            self._missing_rounds.pop(device_id, None)
+            # Guard against a concurrent removal elsewhere.
+            if registry_id in registry.devices:
+                registry.async_remove_device(registry_id)
 
     async def _async_refresh_statuses(self) -> None:
         """Refresh selected snapshots; per-device failures are isolated."""

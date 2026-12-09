@@ -55,12 +55,17 @@
   "entity": {
     "fan": {
       "range_hood": {
-        "name": "油烟机"
+        "name": "档位"
       }
     },
     "light": {
       "hood_light": {
         "name": "照明灯"
+      }
+    },
+    "switch": {
+      "power": {
+        "name": "总电源"
       }
     },
     "binary_sensor": {

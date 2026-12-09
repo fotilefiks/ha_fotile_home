@@ -102,6 +102,14 @@ MAX_SCAN_INTERVAL: Final = 300
 DEVICE_LIST_CACHE_TTL: Final = 300
 STATUS_STALE_THRESHOLD: Final = 120
 
+# Grace period (seconds) after a command during which entities show the
+# expected value locally while the cloud snapshot catches up.
+COMMAND_OPTIMISTIC_TIMEOUT: Final = 60
+
+# Remove a device from the HA registry only after it has been missing from
+# this many consecutive successful device list fetches (avoids flapping).
+STALE_DEVICE_REMOVE_ROUNDS: Final = 3
+
 CONF_SCAN_INTERVAL: Final = "scan_interval"
 CONF_DEVICES_FILTER: Final = "devices_filter"
 CONF_THIRD_PARTY_USER_ID: Final = "third_party_user_id"
@@ -112,5 +120,6 @@ else:
     PLATFORMS: Final[list[Platform]] = [
         Platform.FAN,
         Platform.LIGHT,
+        Platform.SWITCH,
         Platform.BINARY_SENSOR,
     ]

@@ -46,27 +46,23 @@ class FotileHoodLight(FotileEntity, LightEntity):
         self, coordinator: FotileDataUpdateCoordinator, device: Any
     ) -> None:
         super().__init__(coordinator, device, "light")
-        self._attr_name = None
 
     @property
     def is_on(self) -> bool | None:
-        value = self._device.get_status_value("light")
-        if value is None:
-            return None
-        return to_bool(value)
+        return self._state_with_pending("light", to_bool)
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        await self.async_execute_command(
-            self.coordinator.client.set_light(
-                self._device.device_id, True, self._device.product_id or None
-            )
-        )
-        await self.coordinator.async_request_refresh()
+        await self._async_set_light(True)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._async_set_light(False)
+
+    async def _async_set_light(self, on: bool) -> None:
         await self.async_execute_command(
             self.coordinator.client.set_light(
-                self._device.device_id, False, self._device.product_id or None
+                self._device.device_id, on, self._device.product_id or None
             )
         )
+        self._set_pending_state("light", on)
+        self.async_write_ha_state()
         await self.coordinator.async_request_refresh()

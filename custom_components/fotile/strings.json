@@ -55,12 +55,17 @@
   "entity": {
     "fan": {
       "range_hood": {
-        "name": "Range Hood"
+        "name": "Fan speed"
       }
     },
     "light": {
       "hood_light": {
         "name": "Light"
+      }
+    },
+    "switch": {
+      "power": {
+        "name": "Power"
       }
     },
     "binary_sensor": {
